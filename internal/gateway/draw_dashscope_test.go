@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -46,6 +47,27 @@ func (d *dashScopeImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		io.WriteString(w, `{"request_id":"1","code":"InvalidApiKey","message":"Invalid API-key provided."}`)
 		return
+	}
+	if r.Method == "POST" && r.URL.Path == "/compatible-mode/v1/chat/completions" {
+		// the real host answers an image model on chat completions 200
+		// with the prompt echoed and no picture, which is how a model
+		// unmatched here still "drew nothing" (observed 2026-11-26)
+		var req struct {
+			Messages []struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if json.Unmarshal(body, &req) == nil && len(req.Messages) > 0 {
+			var said []string
+			for _, part := range req.Messages[len(req.Messages)-1].Content {
+				said = append(said, part.Text)
+			}
+			echo, _ := json.Marshal(strings.Join(said, " "))
+			fmt.Fprintf(w, `{"choices":[{"finish_reason":"stop","message":{"content":%s,"role":"assistant"}}],"object":"chat.completion","usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}`, echo)
+			return
+		}
 	}
 	if r.Method != "POST" || r.URL.Path != "/api/v1/services/aigc/multimodal-generation/generation" {
 		w.WriteHeader(404)
@@ -218,18 +240,21 @@ func TestDashScopeSaysWhy(t *testing.T) {
 	}
 }
 
-// The native API is DashScope's alone, and for its Qwen-Image and Wan 2.7
-// image models: a relay serving qwen-image, or another Wan model on
-// DashScope, is asked on the images API as before.
+// The native API is DashScope's alone, and for its Qwen-Image, Wan 2.7
+// image and Z-Image models: a relay serving qwen-image, or another Wan
+// model on DashScope, is asked on the images API as before.
 func TestDashScopeDrawsScoped(t *testing.T) {
 	ds := provider.Provider{Preset: "qwen-token-plan", Chat: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"}
-	for _, m := range []string{"qwen-image-3.0-pro", "qwen-image-edit-plus", "wan2.7-image", "wan2.7-image-pro"} {
+	for _, m := range []string{"qwen-image-3.0-pro", "qwen-image-edit-plus", "wan2.7-image", "wan2.7-image-pro", "z-image-turbo"} {
 		if !dashScopeDraws(ds, m) {
 			t.Errorf("%s isn't drawn natively", m)
 		}
 	}
 	if dashScopeDraws(ds, "wan2.2-t2i-flash") {
 		t.Error("an older Wan model is drawn on the multimodal API")
+	}
+	if dashScopeDraws(provider.Provider{Chat: "https://relay.example.com/v1"}, "z-image-turbo") {
+		t.Error("a relay's z-image is drawn on DashScope's API")
 	}
 	if dashScopeDraws(provider.Provider{Chat: "https://relay.example.com/v1"}, "qwen-image-3.0-pro") {
 		t.Error("a relay is drawn on DashScope's API")
@@ -242,6 +267,33 @@ func TestDashScopeDrawsScoped(t *testing.T) {
 		if got := dashScopeRoot(provider.Provider{Chat: base}); got != want {
 			t.Errorf("root of %s: %s, want %s", base, got, want)
 		}
+	}
+}
+
+// z-image-turbo draws on the same native API (pay as you go; the Qwen
+// (China) preset): unmatched, it fell to chat completions, whose echo
+// answers with no image magpie reads — "z-image-turbo drew nothing".
+func TestDashScopeDrawsZImage(t *testing.T) {
+	s, d := dashScoped(t, provider.Provider{ID: "qwen-cn", Name: "Qwen (China)", Preset: "qwen-cn", Models: []string{"z-image-turbo"}})
+	code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", `{"model":"qwen-cn/z-image-turbo","prompt":"一只纸船"}`)
+	if code != 200 {
+		t.Fatalf("%d %s (asked %v)", code, raw, d.paths)
+	}
+	if got := imageURLs(t, raw); len(got) != 1 || got[0] != "https://dashscope-result-intl.oss-cn-shanghai.aliyuncs.com/xxx.png?Expires=xxx" {
+		t.Fatalf("images %v: %s", got, raw)
+	}
+	m := d.sent(t)
+	params, _ := m["parameters"].(map[string]any)
+	if m["model"] != "z-image-turbo" || params["watermark"] != false {
+		t.Fatalf("sent %v", m)
+	}
+	if _, ok := params["size"]; ok {
+		t.Fatalf("sent a size with none asked: %v", params)
+	}
+	msgs, _ := m["input"].(map[string]any)["messages"].([]any)
+	content, _ := msgs[0].(map[string]any)["content"].([]any)
+	if len(content) != 1 || content[0].(map[string]any)["text"] != "一只纸船" {
+		t.Fatalf("sent content %v", content)
 	}
 }
 

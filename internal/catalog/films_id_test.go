@@ -21,7 +21,7 @@ func TestVideoNamedIsNoImageModel(t *testing.T) {
 			t.Errorf("%s: DrawsID %v ImagesAPI %v, a video model drawn as an image", id, DrawsID(id), ImagesAPI(id))
 		}
 	}
-	for _, id := range []string{"grok-imagine-image", "grok-imagine-image-pro", "wanx2.1-t2i-turbo", "flux-2-pro", "cogview-4"} {
+	for _, id := range []string{"grok-imagine-image", "grok-imagine-image-pro", "wanx2.1-t2i-turbo", "flux-2-pro", "cogview-4", "z-image-turbo"} {
 		if !DrawsID(id) || !ImagesAPI(id) {
 			t.Errorf("%s: DrawsID %v ImagesAPI %v, want an image model", id, DrawsID(id), ImagesAPI(id))
 		}

@@ -1,8 +1,9 @@
 package gateway
 
 // DashScope (Alibaba Cloud Model Studio, Bailian, the Qwen AI platform and
-// Qwen Cloud, pay as you go and Token Plan alike) draws its Qwen-Image and
-// Wan 2.7 image models on its own API, not the OpenAI images API: a POST to
+// Qwen Cloud, pay as you go and Token Plan alike) draws its Qwen-Image,
+// Wan 2.7 image and Z-Image models on its own API, not the OpenAI images
+// API: a POST to
 // <host>/api/v1/services/aigc/multimodal-generation/generation, Bearer the
 // same key, of
 //
@@ -16,7 +17,11 @@ package gateway
 // API documented for them. magpie sent them to the OpenAI images API at
 // /compatible-mode/v1, and on its 404 to chat completions, whose answer has
 // no image magpie reads: "qwen-image-3.0-pro drew nothing" (judi0713 on
-// Discord; which of the two answered is not seen from here).
+// Discord; which of the two answered is not seen from here). Z-Image's
+// documented HTTP call is this same API (help.aliyun.com, "Z-Image API
+// reference"), and unmatched, z-image-turbo fell the same way: its host
+// answers chat completions 200 with the prompt echoed and no picture,
+// "z-image-turbo drew nothing" (DashScope pay as you go, 2026-11-26).
 
 import (
 	"context"
@@ -31,11 +36,12 @@ import (
 
 // dashScopeDraws is whether model draws on DashScope's multimodal-
 // generation API: the Qwen-Image models (qwen-image-3.0-pro, qwen-image-
-// edit-plus…) and Wan 2.7's image ones. Older Wan text-to-image models
-// draw on another, asynchronous API and are left as they were.
+// edit-plus…), Wan 2.7's image ones, and Z-Image (z-image-turbo), which
+// the same API answers for. Older Wan text-to-image models draw on
+// another, asynchronous API and are left as they were.
 func dashScopeDraws(p provider.Provider, model string) bool {
 	m := strings.ToLower(model)
-	return dashScope(p) && (strings.HasPrefix(m, "qwen-image") || strings.HasPrefix(m, "wan2.7-image"))
+	return dashScope(p) && (strings.HasPrefix(m, "qwen-image") || strings.HasPrefix(m, "wan2.7-image") || strings.HasPrefix(m, "z-image"))
 }
 
 // dashScopeRoot is the host's root the native API is under: the base given
